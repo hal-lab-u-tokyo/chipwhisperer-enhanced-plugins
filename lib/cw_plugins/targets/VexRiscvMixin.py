@@ -5,7 +5,7 @@
 #   Project:       chipwhisperer-enhanced-plugins
 #   Author:        Takuya Kojima in University of Tsukuba (tkojima@lila.cs.tsukuba.ac.jp)
 #   Created Date:  22-10-2026 17:07:52
-#   Last Modified: 22-10-2026 18:43:36
+#   Last Modified: 09-11-2026 19:41:00
 ###
 
 from abc import ABCMeta, abstractmethod
@@ -78,7 +78,7 @@ class VexRiscvMixin(metaclass=ABCMeta):
         # parent class _con() will parse the hwh file and set self.memmap, which is expected to be the memory map of the interface module (e.g., axi_buffer_0)
         super()._con(scope, **kwargs)
 
-        if "hwh_file" in kwargs:
+        if "hwh_file" in kwargs and kwargs["hwh_file"] is not None:
             hwh_file = kwargs["hwh_file"]
             try:
                 memmap_core = vivado_parse_memmap(hwh_file, "/VexRiscv_Core_0")

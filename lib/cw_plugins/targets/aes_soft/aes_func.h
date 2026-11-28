@@ -5,12 +5,20 @@
 *    Project:       sca_toolbox
 *    Author:        Takuya Kojima in The University of Tokyo (tkojima@hal.ipc.i.u-tokyo.ac.jp)
 *    Created Date:  21-07-2024 20:22:44
-*    Last Modified: 16-05-2025 11:56:05
+*    Last Modified: 09-11-2026 23:07:09
 */
 
 #include <stdint.h>
 #include "aes_table.h"
 #define BLOCKLEN 16
+
+#if defined(TARGET_SAKURA_X)
+#define TRIGGER_PIN 0
+#elif defined(TARGET_CW305)
+#define TRIGGER_PIN 24
+#else
+#error "Target board is not defined or unknown"
+#endif
 
 #define POLY 0x1B  // irreducible polynomial of AES: x^8 + x^4 + x^3 + x + 1 (b0001_1011)
 

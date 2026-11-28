@@ -5,15 +5,13 @@
 *    Project:       sca_toolbox
 *    Author:        Takuya Kojima in The University of Tokyo (tkojima@hal.ipc.i.u-tokyo.ac.jp)
 *    Created Date:  21-07-2024 20:22:27
-*    Last Modified: 21-07-2024 20:22:28
+*    Last Modified: 09-11-2026 23:11:35
 */
 
 
 #include "aes_func.h"
 #include <minilib.h>
 #include <serial.h>
-
-typedef int bool;
 
 #define TRUE (1)
 #define FALSE (0)
@@ -48,7 +46,8 @@ int main()
 	bool key_ready = FALSE;
 
 	led_all_off();
-	pinHeaderWrite(0, 0);
+	pinMode(TRIGGER_PIN, PIN_MODE_OUTPUT);
+	pinHeaderWrite(TRIGGER_PIN, 0);
 	int pos = 0;
 
 	while (1) {

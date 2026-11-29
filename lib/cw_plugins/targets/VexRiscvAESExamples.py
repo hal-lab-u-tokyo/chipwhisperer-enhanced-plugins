@@ -5,12 +5,13 @@
 #   Project:       chipwhisperer-enhanced-plugins
 #   Author:        Takuya Kojima in University of Tsukuba (tkojima@lila.cs.tsukuba.ac.jp)
 #   Created Date:  15-07-2024 19:24:25
-#   Last Modified: 22-10-2026 18:31:44
+#   Last Modified: 29-11-2026 18:52:24
 ###
 
 
 
 from cw_plugins.targets.CW305Shell import CW305ShellBase
+from cw_plugins.targets.CW310Shell import CW310ShellBase
 
 from .SakuraXShell import SakuraXShellBase
 from .AES128Mixin import AES128Mixin
@@ -96,6 +97,29 @@ class CW305VexRiscvAESExample(VexRiscvAESExample, CW305ShellBase):
     @staticmethod
     def getPlatformName():
         return "cw305"
+    
+    def _con(self, scope = None, masked = False, **kwargs):
+        filename = "aes_masked.elf" if masked else "aes_unmasked.elf"
+        self.program = Path(__file__).parent / "aes_soft" / self.getPlatformName() / filename
+        super()._con(scope, program=self.program, **kwargs)
+
+
+        if masked:
+            self.debug_print("Masked AES program is selected")
+        else:
+            self.debug_print("Unprotected AES program is selected")
+
+
+
+
+class CW310VexRiscvAESExample(VexRiscvAESExample, CW310ShellBase):
+    @staticmethod
+    def isBsfileSupported():
+        return True
+
+    @staticmethod
+    def getPlatformName():
+        return "cw310"
     
     def _con(self, scope = None, masked = False, **kwargs):
         filename = "aes_masked.elf" if masked else "aes_unmasked.elf"

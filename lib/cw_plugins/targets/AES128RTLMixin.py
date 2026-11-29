@@ -5,7 +5,7 @@
 #   Project:       chipwhisperer-enhanced-plugins
 #   Author:        Takuya Kojima in University of Tsukuba (tkojima@lila.cs.tsukuba.ac.jp)
 #   Created Date:  21-10-2026 00:33:44
-#   Last Modified: 22-10-2026 16:46:52
+#   Last Modified: 29-11-2026 02:12:03
 ###
 
 from .AES128Mixin import AES128Mixin
@@ -46,10 +46,24 @@ class AES128RTLMixin(AES128Mixin,metaclass=ABCMeta):
         KEY_READY_BIT = 0x2
         PT_READY_BIT = 0x1
 
+    class TI_CORE():
+        ADDRESS_MAP = {
+            "key": 0x0,
+            "plaintext": 0x10,
+            "ciphertext": 0x20,
+            "control": 0x30,
+            "status" : 0x34,
+            "seed" : 0x38
+        }
+        START_BIT = 0x1
+        SEED_LOAD_BIT = 0x2
+        DONE_BIT = 0x4
+
     NAME_BASE_DICT = {
         "aist": "aes128_aist_rtl",
         "google": "aes128_googlevault_rtl",
-        "rsm": "aes128_rsm_rtl"
+        "rsm": "aes128_rsm_rtl",
+        "ti": "aes128_ti_rtl"
     }
 
     def __init__(self):
@@ -99,6 +113,7 @@ class AES128RTLMixin(AES128Mixin,metaclass=ABCMeta):
             self.pt_address = self.address_base + self.AIST_CORE.ADDRESS_MAP["plaintext"]
             self.ct_address = self.address_base + self.AIST_CORE.ADDRESS_MAP["ciphertext"]
             self.run_impl = self.run_aist_core
+            self.done_imp = super().isDone
         elif implementation == "google":
             self.key_address = self.address_base + self.GOOGLE_CORE.ADDRESS_MAP["key"]
             self.pt_address = self.address_base + self.GOOGLE_CORE.ADDRESS_MAP["plaintext"]
@@ -106,11 +121,24 @@ class AES128RTLMixin(AES128Mixin,metaclass=ABCMeta):
             self.fpga_write(self.address_base + self.GOOGLE_CORE.ADDRESS_MAP["control"], \
                          [self.GOOGLE_CORE.AES128_SIZE << 1 ])
             self.run_impl = self.run_google_core
+            self.done_imp = super().isDone
         elif implementation == "rsm":
             self.key_address = self.address_base + self.RSM_CORE.ADDRESS_MAP["key"]
             self.pt_address = self.address_base + self.RSM_CORE.ADDRESS_MAP["plaintext"]
             self.ct_address = self.address_base + self.RSM_CORE.ADDRESS_MAP["ciphertext"]
             self.run_impl = self.run_rsm_core
+            self.done_imp = super().isDone
+        elif implementation == "ti":
+            self.key_address = self.address_base + self.TI_CORE.ADDRESS_MAP["key"]
+            self.pt_address = self.address_base + self.TI_CORE.ADDRESS_MAP["plaintext"]
+            self.ct_address = self.address_base + self.TI_CORE.ADDRESS_MAP["ciphertext"]
+            self.run_impl = self.run_ti_core
+            self.done_imp = self.done_ti_core
+            # init seed for TI core
+            seed_words = np.random.default_rng().integers(0, 2**32, size=2, dtype=np.uint32)
+            self.fpga_write(self.address_base + self.TI_CORE.ADDRESS_MAP["seed"], seed_words)
+            self.fpga_write(self.address_base + self.TI_CORE.ADDRESS_MAP["control"],
+                            [self.TI_CORE.SEED_LOAD_BIT])
         else:
             raise ValueError(f"Unknown implementation {implementation}")
 
@@ -118,6 +146,7 @@ class AES128RTLMixin(AES128Mixin,metaclass=ABCMeta):
     def getName(self):
         return f"{self.getPlatformName()} Shell AES-128 RTL Example"
 
+    # implementation dependent methods
     def run_aist_core(self):
         self.fpga_write(self.address_base + self.AIST_CORE.ADDRESS_MAP["control"], \
                          [self.AIST_CORE.KEY_READY_BIT])
@@ -140,9 +169,21 @@ class AES128RTLMixin(AES128Mixin,metaclass=ABCMeta):
         self.fpga_write(self.address_base + self.RSM_CORE.ADDRESS_MAP["control"], \
                             [self.RSM_CORE.PT_READY_BIT])
 
+    def run_ti_core(self):
+        control_address = self.address_base + self.TI_CORE.ADDRESS_MAP["control"]
+        self.fpga_write(control_address, [self.TI_CORE.START_BIT])
+
+    def done_ti_core(self):
+        status_address = self.address_base + self.TI_CORE.ADDRESS_MAP["status"]
+        status = self.fpga_read(status_address, 1)[0]
+        return (status & self.TI_CORE.DONE_BIT) != 0
+
     # implement abstract methods
     def go(self):
         self.run_impl()
+
+    def isDone(self):
+        return self.done_imp()
 
     def loadEncryptionKey(self, key):
         self.registerEncryptionKey(key)

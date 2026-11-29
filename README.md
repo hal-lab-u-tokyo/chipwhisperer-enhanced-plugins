@@ -27,6 +27,7 @@ We hope that those who use this repository for their research will cite this pap
 * ESP32
 * [SAKURA-X shell](https://github.com/hal-lab-u-tokyo/sakura-x-shell)
 * [CW305-shell](https://github.com/hal-lab-u-tokyo/cw305-shell)
+* [CW310-shell](https://github.com/lila-tsukuba/cw310-shell)
 * [VexRiscv_SCA](https://github.com/hal-lab-u-tokyo/VexRiscv_SCA)
 * AES Examples in [sca_design_repo](https://github.com/hal-lab-u-tokyo/sca_design_repo) based on the both shells
   * RTL implementations and HLS implementations

@@ -5,7 +5,7 @@
 #   Project:       chipwhisperer-enhanced-plugins
 #   Author:        Takuya Kojima in University of Tsukuba (tkojima@lila.cs.tsukuba.ac.jp)
 #   Created Date:  18-10-2026 16:37:05
-#   Last Modified: 22-10-2026 15:59:23
+#   Last Modified: 06-12-2026 18:40:44
 ###
 
 import time
@@ -35,7 +35,7 @@ class CWShellMixin:
         # CW305 or CW310 base class initialization is called in the derived class
         super().__init__()
         self.bytecount_size = 0 # avoid address increment in base class implementation
-        self.timeout = 1
+        self.timeout = 5
         self._memmap = None
 
 

@@ -5,7 +5,7 @@
 #   Project:       chipwhisperer-enhanced-plugins
 #   Author:        Takuya Kojima in University of Tsukuba (tkojima@lila.cs.tsukuba.ac.jp)
 #   Created Date:  27-03-2024 18:15:49
-#   Last Modified: 09-11-2026 21:07:07
+#   Last Modified: 30-11-2026 21:48:23
 ###
 
 
@@ -177,7 +177,6 @@ class SakuraXShellBase(TargetTemplate, metaclass=ABCMeta):
 
          # check if hwh file exists in the same directory as bitstream
         if "hwh_file" in kwargs and kwargs["hwh_file"] is not None:
-            print(kwargs["hwh_file"])
             hwh_path = Path(kwargs["hwh_file"])
             if hwh_path.exists():
                 self.memmap = str(hwh_path), "/controller_AXI_0"

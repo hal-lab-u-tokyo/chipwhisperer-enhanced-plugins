@@ -5,7 +5,7 @@
 #   Project:       chipwhisperer-enhanced-plugins
 #   Author:        Takuya Kojima in University of Tsukuba (tkojima@lila.cs.tsukuba.ac.jp)
 #   Created Date:  18-10-2026 17:06:46
-#   Last Modified: 09-11-2026 19:38:36
+#   Last Modified: 07-12-2026 23:08:19
 ###
 
 
@@ -72,6 +72,9 @@ class CW310ShellBase(CWShellMixin,CW310, metaclass=ABCMeta):
         kwargs["slurp"] = False
         
         super()._con(**kwargs)
+
+        if self.fpga.isFPGAProgrammed() is False:
+                    raise RuntimeError("FPGA is not programmed. Please check the bitstream file and the FPGA programming.")
 
         self.init_pll()
         self.reset_interface()

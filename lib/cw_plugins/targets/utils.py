@@ -10,6 +10,7 @@
 
 
 import xml.etree.ElementTree as ET
+from enum import Enum
 
 class ParseError(Exception):
     pass
@@ -82,6 +83,26 @@ def vivado_parse_memmap(hwh_file, module_name):
         memmap.add_range(name, base_value, high_value)
 
     return memmap
+
+class MemoryConfig(Enum):
+    UNKNOWN = "unknown"
+    SPLIT_BRAM = "split-bram"
+    UNIFIED_BRAM = "unified-bram"
+    DDR = "ddr"
+
+
+def vivado_parse_memory_config(hwh_file):
+    """Return the VexRiscv memory configuration described by an HWH file."""
+    memmap = vivado_parse_memmap(hwh_file, "/VexRiscv_Core_0")
+    modules = set(memmap.getModules())
+    if {"axi_imem_ctrl", "axi_dmem_ctrl"} <= modules:
+        return MemoryConfig.SPLIT_BRAM
+    if "axi_unified_ram_ctrl" in modules:
+        return MemoryConfig.UNIFIED_BRAM
+    if "mig_7series_1" in modules:
+        return MemoryConfig.DDR
+    return MemoryConfig.UNKNOWN
+
 
 def vivado_parse_clk_freq(hwh_file, clock_name):
     root = ET.parse(hwh_file).getroot()

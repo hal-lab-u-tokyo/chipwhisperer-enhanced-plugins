@@ -5,7 +5,7 @@
 #   Project:       chipwhisperer-enhanced-plugins
 #   Author:        Takuya Kojima in University of Tsukuba (tkojima@lila.cs.tsukuba.ac.jp)
 #   Created Date:  22-10-2026 17:07:52
-#   Last Modified: 09-11-2026 19:41:00
+#   Last Modified: 08-12-2026 14:21:08
 ###
 
 from abc import ABCMeta, abstractmethod
@@ -48,7 +48,6 @@ class VexRiscvMixin(metaclass=ABCMeta):
         self.control_address = 0x4000_0000
         self.memmap_core = MemoryMap()
         self.memmap_core.add_range("axi_buffer_0", 0xA200_0000, 0xA200_FFFF)
-
 
     def _con(self, scope = None, program = None, **kwargs):
         if program is None:
@@ -106,6 +105,7 @@ class VexRiscvMixin(metaclass=ABCMeta):
 
     def loadProgram(self, program):
         self.segments = []
+        self.debug_print(f"Loading program: {program}")
         with open(program, 'rb') as f:
             self.elf = ELFFile(f)
             for i in range(self.elf.num_segments()):
@@ -176,6 +176,9 @@ class VexRiscvMixin(metaclass=ABCMeta):
 
     def flush(self):
         super().flush()
+        self._flush_serial()
+
+    def _flush_serial(self):
         addr = self.memmap_core.axi_buffer_0.base + \
                 self.RECV_BUF_DATA_ADDR
         while not self.is_recv_buffer_empty():

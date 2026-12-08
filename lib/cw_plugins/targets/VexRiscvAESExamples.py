@@ -1,11 +1,11 @@
 ###
 #   Copyright (C) 2026 University of Tsukuba
-#   
+#
 #   File:          /lib/cw_plugins/targets/VexRiscvAESExamples.py
 #   Project:       chipwhisperer-enhanced-plugins
 #   Author:        Takuya Kojima in University of Tsukuba (tkojima@lila.cs.tsukuba.ac.jp)
 #   Created Date:  15-07-2024 19:24:25
-#   Last Modified: 07-12-2026 23:27:44
+#   Last Modified: 08-12-2026 14:20:53
 ###
 
 from logging import warning
@@ -16,6 +16,7 @@ from cw_plugins.targets.CW310Shell import CW310ShellBase
 from .SakuraXShell import SakuraXShellBase
 from .AES128Mixin import AES128Mixin
 from .VexRiscvMixin import VexRiscvMixin
+from .UartLiteMixin import UartLiteMixin
 
 from cw_plugins.targets.utils import vivado_parse_memory_config,MemoryConfig
 
@@ -74,13 +75,12 @@ class VexRiscvAESExample(AES128Mixin, VexRiscvMixin):
 
         if "hwh_file" in kwargs and kwargs["hwh_file"] is not None:
             mem_config = vivado_parse_memory_config(kwargs["hwh_file"])
-        
+
         if mem_config == MemoryConfig.UNKNOWN:
             warning("hwh_file is not specified or memory configuration is unknown. Defaulting to SPLIT_BRAM configuration.")
             mem_config = MemoryConfig.SPLIT_BRAM
-        
-        return mem_config
 
+        return mem_config
 
 
 class SakuraXVexRiscvAESExample(VexRiscvAESExample, SakuraXShellBase):
@@ -91,7 +91,7 @@ class SakuraXVexRiscvAESExample(VexRiscvAESExample, SakuraXShellBase):
     @staticmethod
     def getPlatformName():
         return "sakura-x"
-    
+
     def _con(self, scope = None, masked = False, **kwargs):
         mem_config = self.getMemoryConfig(kwargs).value
         filename = f"aes_masked.{mem_config}.elf" if masked else f"aes_unmasked.{mem_config}.elf"
@@ -100,7 +100,7 @@ class SakuraXVexRiscvAESExample(VexRiscvAESExample, SakuraXShellBase):
 
         super()._con(scope, program=self.program, **kwargs)
 
-        self.debug_print(f"Program loaded: {self.program}")
+
 
 
 class CW305VexRiscvAESExample(VexRiscvAESExample, CW305ShellBase):
@@ -111,7 +111,7 @@ class CW305VexRiscvAESExample(VexRiscvAESExample, CW305ShellBase):
     @staticmethod
     def getPlatformName():
         return "cw305"
-    
+
     def _con(self, scope = None, masked = False, **kwargs):
         mem_config = self.getMemoryConfig(kwargs).value
         filename = f"aes_masked.{mem_config}.elf" if masked else f"aes_unmasked.{mem_config}.elf"
@@ -120,7 +120,7 @@ class CW305VexRiscvAESExample(VexRiscvAESExample, CW305ShellBase):
 
         super()._con(scope, program=self.program, **kwargs)
 
-        self.debug_print(f"Program loaded: {self.program}")
+
 
 
 
@@ -132,7 +132,7 @@ class CW310VexRiscvAESExample(VexRiscvAESExample, CW310ShellBase):
     @staticmethod
     def getPlatformName():
         return "cw310"
-    
+
     def _con(self, scope = None, masked = False, **kwargs):
         mem_config = self.getMemoryConfig(kwargs).value
         filename = f"aes_masked.{mem_config}.elf" if masked else f"aes_unmasked.{mem_config}.elf"
@@ -141,6 +141,26 @@ class CW310VexRiscvAESExample(VexRiscvAESExample, CW310ShellBase):
 
         super()._con(scope, program=self.program, **kwargs)
 
-        self.debug_print(f"Program loaded: {self.program}")
+
+
+
+
+
+class CW310VexRiscvUartliteAESExample(UartLiteMixin, VexRiscvAESExample, CW310ShellBase):
+    @staticmethod
+    def isBsfileSupported():
+        return True
+
+    @staticmethod
+    def getPlatformName():
+        return "cw310-uartlite"
+
+    def _con(self, scope = None, masked = False, **kwargs):
+        mem_config = self.getMemoryConfig(kwargs).value
+        filename = f"aes_masked.{mem_config}.elf" if masked else f"aes_unmasked.{mem_config}.elf"
+
+        self.program = Path(__file__).parent / "aes_soft" / self.getPlatformName() / filename
+
+        super()._con(scope, program=self.program, **kwargs)
 
 

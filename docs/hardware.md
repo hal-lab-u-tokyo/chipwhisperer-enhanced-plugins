@@ -5,7 +5,8 @@ The plugins support the following target hardware for acquiring traces and contr
 * [ESP32](#esp32_aes128)
 * [SAKURA-X Shell](#sakura-x-shell)
 * [CW305 Shell](#cw305-shell)
-* VexRiscv_SCA on the shells
+* [CW310 Shell](#cw310-shell)
+* [VexRiscv_SCA on the shells](#vexriscv_sca)
 
 All of the target hardware can be controlled with their corresponding target classes, which are derived from `TargetTemplate` in Chipwhisperer.
 Therefore, it can be used in the same manner as the built-in target classes in Chipwhisperer like `cw.target`.
@@ -62,16 +63,6 @@ This repository provides a driver template.
 Before using the SAKURA-X Shell, please configure the Spartan-6 FPGA with the provided bitstream or your own bitstream.
 Detailed setup instructions are available in the [sakura-x-shell repository](https://github.com/hal-lab-u-tokyo/sakura-x-shell).
 
-## [SakuraXShellBase](../lib/cw_plugins/targets/SakuraXShell.py)
-This is an abstract class for Sakura-X Shell derived from `TargetTemplate` in Chipwhisperer.
-If the following methods are implemented, the target can be used with `Chipwhisperer.capture_trace`.
-
-* `getControl(self, **kwargs) -> SakuraXShellControlBase`
- return contoller object for target hardware on Sakura-X board (see below).
-* `getExpected(self) -> bytes`: return the expected ciphertext.
-* `loadEncryptionKey(self, key : bytes)`: set the encryption key.
-* `loadInput(self, inputtext: bytes)`: load the plaintext.
-
 ### Connection and hardware reset
 
 Connection arguments passed to `cw.target` (internally calling `SakuraXShellBase._con`) are `serial_number=None`, `data_port=None`, `reset_port=None`.
@@ -91,251 +82,91 @@ target = cw.target(scope, SakuraXShellExampleAES128BitRTL,
                    data_port="/dev/ttyUSB0", reset_port="/dev/ttyUSB1")
 ```
 
-`target.hard_reset()` asserts Channel B RTS# low, which resets the controller state machine, buffers, and the target hardware (Kintex-7 FPGA). 
-If the contoller is not responding, the hard reset possibly recovers the controller and target hardware.
+On connection, the driver calls `reset_interface()` to pulse Channel B RTS# and clear the serial buffers, then `soft_reset()` to reset the target logic on the Kintex-7. Both methods are available on the connected target.
 
-## [SakuraXShellControlBase](../lib/cw_plugins/targets/SakuraXShell.py)
-This is also an abstract class.
-An instance of a derived class is an object to define the control of the target hardware on Sakura-X Shell, including key setting, sending plaintext, receiving ciphertext, and starting encryption.
-The base class already defines communication methods with shell part of Sakura-X board.
-Thus, the derived class at least needs to implement the following methods.
+# CW305 Shell
 
-* constructor: `__init__(self, ser : serial.Serial, **kwargs)`
-The constructor of the derived class requires at least one argument, `ser`, which is a serial object for communication with the shell part of Sakura-X board and call super constructor with `ser`.
-When using `cw.target` routine, additional keyword arguments can be passed to the constructor.
-In this way, you can handle the target specific options in the derived class.
-
-* `send_key(self, key : bytes)`  
-set the encryption key. This is called by `set_key` in `SakuraXShellBase`.
-* `send_plaintext(self, plaintext : bytes)`  
-send the plaintext to the target. This is called by `loadInput` in `SakuraXShellBase`.
-* `run(self)`  
-start the encryption. This is called by `go` in `SakuraXShellBase`, which is called by `Chipwhisperer.capture_trace`.
-* `read_ciphertext(self, byte_len : int = 8) -> bytes`  
-return the ciphertext. 
-
-The following methods are defined in the base class `SakuraXShellControlBase` and can be used in the derived class.
-
-* `write_data(self, addr : int, data : Iterable[Int])`  
-write data to hardware deisgn on Kintex-7 FPGA via shell controller on Spartan-6 FPGA.  
-Note that each element of `data` is treated as **32-bit** data.
-
-* `read_data(self, addr : int, length : int) -> List[Int]`
-read data from hardware design on Kintex-7 FPGA via shell controller on Spartan-6 FPGA.
-Not that the length is the number of **32-bit** data (word size).
-
-* `reset_command(self)`  
-Send reset signal to modules on the Kintex-7 FPGA.
-
-In addition to the above abstract methods, the derived class may need to implement `isDone(self) -> bool` method to ensure the encryption is completed.
-
-## Utility functions to get memory map on the target hardware
-Vivado generates a hardware handoff file (`.hwh`) when generating the bitstream.
-This file contains the address map of the hardware design.
-To avoid hardcoding the address map in the driver, you can use the utility functions as follows:
-```python
-from cw_plugins.targets.utils import vivado_parse_memmap, ParseError
-hwh_file = "path/to/hwh_file"
-try:
-	memmap = vivado_parse_memmap(hwh_file, "/controller_AXI_0")
-except ParseError as e:
-	# handle the error
-```
-`controller_AXI_0` refers to the instance name of the AXI master which translates the memory access requests from the control host PC to the target hardware.
-As far as you use the default script pvovided in the sakura-x-shell repository, you don't need to change this instance name.
-If there is no parsing error, it returns a `MemoryMap` instance.
-For example, in your design, a cryptographic core named `crypto_core` is connected to the AXI master, you can get the address of the core as follows:
-```python
-base = memmap.crypto_core.base # base address of the crypto core
-high = memmap.crypto_core.high # end address of the crypto core
-```
-
-## Example implementations of Sakura-X Shell
-This repository provides example driver implementations for designs integrating AES-128 hardware cores in [sca_design_repo](https://github.com/hal-lab-u-tokyo/sca_design_repo) with the shell template.
-
-Before using those, please configure the FPGAs on the board with the provided bitstreams or your built bitstreams.
-
-### 1. RTL implementations of AES-128
-To acquire traces from the RTL implementation, please use [`SakuraXShellExampleAES128BitRTL`](../lib/cw_plugins/targets/SakuraShellAESExamples.py) class.
-
-The pin 1 of CN8 is used for the trigger signal, similar to SASEBO-GIII sample.
-
-There are three versions of the RTL implementation, one is AIST implementation, Google ProjectVault implementation, and RSM masking implementation.
-
-To specify the implementation, please set `implmentation="aist"`, `implmentation="google"` or `implmentation="rsm"` keyword argument to the `con` method or `cw.target` routine.
-With the updated EEPROM and udev rules, a single SAKURA-X Shell is detected automatically. If multiple boards are connected, specify `serial_number`.
+The [CW305 Shell](../hardware/cw305-shell/) uses an acknowledged USB protocol for FPGA access. The Python driver can program the FPGA at connection time. With a ChipWhisperer scope connected to the 20-pin connector, select the trigger from TIO4. For an external oscilloscope, the CW305 also exposes TIO4 on JP3 pin 33.
 
 ```python
-import chipwhisperer as cw
-from cw_plugins.targets import SakuraXShellExampleAES128BitRTL
-scope = cw.scope()  # or Visa oscilloscope
-target = cw.target(scope, SakuraXShellExampleAES128BitRTL,  serial_number="FT7A1234", implementation="aist")
-```
-
-The library loads a default hardware handoff file included in the repository.
-If you want to use your own hardware handoff file, please set `hwh_file` keyword argument to the path of the hardware handoff file.
-
-
-### 2. HLS implementation of AES-128
-To acquire traces from the HLS implementation, please use [`SakuraXShellExampleAES128BitHLS`](../lib/cw_plugins/targets/SakuraShellAESExamples.py) class.
-
-The pin 1 of CN8 is used for the trigger signal, similar to SASEBO-GIII sample.
-
-There are two versions of the HLS implementation, one is naive and the other is protected with RSM masking.
-In similar way to the RTL implementation, please set `implmentation="naive"` or `implmentation="rsm"` keyword argument.
-
-```python
-import chipwhisperer as cw
-from cw_plugins.targets import SakuraXShellExampleAES128BitHLS
-scope = cw.scope()  # or Visa oscilloscope
-target = cw.target(scope, SakuraXShellExampleAES128BitHLS,  serial_number="FT7A1234", implementation="naive")
-```
-
-It also loads a default hardware handoff file, which is generated by Vivado to parse address map of the hardware design,
-and you can specify your own hardware handoff file by setting `hwh_file` keyword argument to the path of the hardware handoff file.
-
-# CW305-Shell
-Similar to the SAKURA-X Shell, the CW305 Shell is a template for the CW305 board.
-The original CW305 class and its data communication have some limitations.
-A design based on our shell template and CW305Shell class provides ACK-based communication and more flexible data communication,
-allowing vairable latency data response from the FPGA, data bus clock domain crossing, and so on.
-For more information, please refer to its [repo](https://github.com/hal-lab-u-tokyo/cw305-shell).
-
-This repository provides a driver template.
-
-## [CW305ShellBase](../lib/cw_plugins/targets/CW305Shell.py)
-
-Similar to `SakuraXShellBase`, this is an abstract class for CW305 Shell derived from `CW305` in Chipwhisperer.
-A derived class needs to implement the following methods.
-
-* `go(self)`: start the encryption.
-* `getExpected(self) -> bytes`: return the expected ciphertext.
-* `loadEncryptionKey(self, key: bytes)`: set the encryption key.
-* `loadInput(self, inputtext: bytes)`: load the plaintext.
-* `readOutput(self) -> bytes`: return the processed ciphertext.
-
-In addition to the above abstract methods, the derived class may need to implement `isDone(self) -> bool` method to ensure the encryption is completed.
-
-The utiliy functions to get memory map on the target hardware are also available in the same way as `SakuraXShellBase`.
-
-### Overriding `_con` Method for Target Specific Options
-
-When using `cw.target` routine to pass target-specific options, you need to override the `_con` method in the derived class implementation. Ensure that the base class `_con` method is called using `super()._con(scope, **kwargs)` to maintain proper initialization and functionality.
-
-## Examples implementations of CW305 Shell
-Similar to the SAKURA-X Shell, this repository also provides example drivers for the same designs on the CW305 board.
-
-### 1. RTL implementation of AES-128
-To acquire traces from the RTL implementation, please use  [`CW305ShellExampleAES128BitRTL`](../lib/cw_plugins/targets/CW305ShellAESExamples.py).
-
-TIO4 pin is used for the trigger signal.
-If you connect ChipWhisperer Lite as capture device through the ChipWhisperer 20-pin Connector, you just need to set the trigger signal to TIO4 pin as follows:
-```python
-scope = cw.scope()
 scope.adc.basic_mode = "rising_edge"
 scope.trigger.triggers = "tio4"
 ```
-If you are using a general-purpose oscilloscope as the capture device, ensure that you probe the TIO4 pin located on the GPIO header (pin 33) of the CW305 board.
-The three implementations of AES-128 encryption are also available for the CW305 Shell, similar to the SAKURA-X Shell. You can specify the implementation using the same `implementation` keyword argument (`"aist"`, `"google"`, or `"rsm"`). Additionally, the CW305 board allows configuration with a bitstream file directly in software. To specify the bitstream file, use the `bsfile` keyword argument when initializing the target class.
 
+# CW310 Shell
+
+The [CW310 Shell](../hardware/cw310-shell/) supports the same access and bitstream selection as CW305. Its VexRiscv example also supports a hardware UART.
+
+## Common shell API
+
+The target object provides the common communication API for all three boards. Use `target.fpga_write(addr, data)` to write a word or a sequence of words. Use `target.fpga_read(addr, count)` to read a NumPy array of 32-bit words. Addresses are byte addresses, and each transfer carries 1 to 16 words.
+
+When the driver loads a hardware handoff file (`.hwh`), `target.memmap` exposes the peripherals visible to the host. For example, a peripheral named `crypto_core` has `target.memmap.crypto_core.base` and `.high` addresses. To parse the file directly, pass the host AXI master instance to `vivado_parse_memmap` from `cw_plugins.targets.utils`. Use `/controller_AXI_0` on SAKURA-X and `/usb_interface_0` on CW305 and CW310.
+
+For a custom capture target, derive from the board's shell base and implement `loadEncryptionKey(key)`, `loadInput(plaintext)`, `go()`, `readOutput()`, and `getExpected()`. Override `isDone()` when completion requires polling.
+
+The AES examples share the IP core driver across boards. The mixins implement the register operations for loading a key and plaintext, starting encryption, and reading the ciphertext. RTL and HLS cores use different register interfaces, implemented in [AES128RTLMixin](../lib/cw_plugins/targets/AES128RTLMixin.py) and [AES128HLSMixin](../lib/cw_plugins/targets/AES128HLSMixin.py), respectively.
+
+Each concrete target inherits from the IP core mixin first and the board-specific shell base second. For example, `CW310ShellExampleAES128BitRTL(AES128RTLMixin, CW310ShellBase)` uses the shared RTL driver and issues its register accesses through the CW310 shell. The same mixin works with `SakuraXShellBase` and `CW305ShellBase`. See the [SAKURA-X](../lib/cw_plugins/targets/SakuraShellAESExamples.py), [CW305](../lib/cw_plugins/targets/CW305ShellAESExamples.py), and [CW310](../lib/cw_plugins/targets/CW310ShellAESExamples.py) target definitions.
+
+<a id="example-implementations-of-cw305-shell"></a>
+
+## AES hardware examples
+
+| Board | RTL target | HLS target | Trigger |
+| --- | --- | --- | --- |
+| SAKURA-X | `SakuraXShellExampleAES128BitRTL` | `SakuraXShellExampleAES128BitHLS` | CN8 pin 1 |
+| CW305 | `CW305ShellExampleAES128BitRTL` | `CW305ShellExampleAES128BitHLS` | TIO4 |
+| CW310 | `CW310ShellExampleAES128BitRTL` | `CW310ShellExampleAES128BitHLS` | TIO4 |
+
+Select the core with the `implementation` keyword. RTL supports `aist` (default), `google`, `rsm`, and `ti`. HLS supports `naive` (default) and `rsm`.
 
 ```python
 import chipwhisperer as cw
 from cw_plugins.targets import CW305ShellExampleAES128BitRTL
-scope = cw.scope()  # or Visa oscilloscope
-... # set trigger signal as described above
-target = cw.target(scope, CW305ShellExampleAES128BitRTL, implementation="aist", bsfile="path/to/bitstream_file")
-```
-The library loads a default hardware handoff file included in the repository. If you want to use your own hardware handoff file, specify it using the `hwh_file` keyword argument.
 
-
-### 2. HLS implementation of AES-128
-To acquire traces from the HLS implementation, please use [`CW305ShellExampleAES128BitHLS`](../lib/cw_plugins/targets/CW305ShellAESExamples.py).
-
-The TIO4 pin is also used for the trigger signal, and the same setup as the RTL implementation is required.
-Similar to SAKURA-X, there are two versions of the HLS implementation, one is naive and the other is protected with RSM masking.
-
-
-```python
-import chipwhisperer as cw
-from cw_plugins.targets import CW305ShellExampleAES128BitHLS
-scope = cw.scope()  # or Visa oscilloscope
-... # set trigger signal as described above
-target = cw.target(scope, CW305ShellExampleAES128BitHLS, implementation="naive", bsfile="path/to/bitstream_file")
+scope = cw.scope()
+target = cw.target(scope, CW305ShellExampleAES128BitRTL, implementation="aist")
 ```
 
+CW305 and CW310 use the bundled bitstream and HWH for the selected implementation by default. For a custom build, pass matching `bsfile` and `hwh_file` paths. On SAKURA-X, program the Kintex-7 with the matching design before connecting. The RTL and HLS classes use the bundled HWH by default and accept `hwh_file` for a custom design.
 
 # VexRiscv_SCA
-VexRiscv is a 32-bit RISC-V CPU core, and [VexRiscv_SCA](https://github.com/hal-lab-u-tokyo/VexRiscv_SakuraX) provides an implementations of VexRiscv for both SAKURA-X and CW305 boards.
-For more information including software development kit, test runner scripts, and so on, please refer to its repo.
 
-VexRiscv_SCA is also designed based on the Sakura-X Shell, and [`SakuraXVexRISCVControlBase`](../lib//cw_plugins/targets/SakuraXVexRISCV.py) defines additional methods for controlling the CPU core, derived from `SakuraXShellControlBase`.
-As described above, the derived class still needs to implement the four methods `send_key`, `send_plaintext`, `run`, and `read_ciphertext`.
+[VexRiscv_SCA](../hardware/VexRiscv_SCA/) provides the FPGA designs, SDK and prebuilt bitstreams. The three boards share [VexRiscvMixin](../lib/cw_plugins/targets/VexRiscvMixin.py) for ELF loading and CPU control. Applications exchange bytes with the host through `target.send_bytes(data)` and `target.recv_bytes(length)`. The pseudo serial interface uses an AXI buffer. CW310 also supports UART Lite through SAM3X USB CDC.
 
-Its constructor requires the following arguments:
-* ser (serial.Serial): serial object for communication with SAKURA-X board
-* program (str): path to the elf binary file to be loaded to the CPU core
-
-After instantiation, the CPU core boots with the program and starts running.
-
-## Serial like communication with CPU core
-The CPU core has a serial-like communication interface, which can be used for sending and receiving data.
-
-The following methods are defined in `SakuraXVexRISCVControlBase` and can be used in the derived class.
-
-* `send_bytes(self, data : bytes)`  
-send byte data to the buffer that CPU core receives.
-
-* `read_bytes(self, length : int) -> bytes`  
-read byte data from the buffer that CPU core sends.
-
-The following methods are available to check buffer status
-* `is_send_buffer_full(self)`
-* `is_send_buffer_empty(self)`
-* `is_recv_buffer_full(self)`
-* `is_recv_buffer_empty(self)`
-* `get_send_buffer_bytes(self)`
-* `get_recv_buffer_bytes(self)`
-
-For CW305 board, the driver class is [`CW305VexRISCVBase`](../lib/cw_plugins/targets/CW305VexRISCV.py).
-It has almost the same methods as `SakuraXVexRISCVControlBase` except for the `_con` method arguments.
-A path to program binary file must be set to the `program` keyword argument for `cw.target` routine.
-
+When defining a CW310 UART Lite target, place `UartLiteMixin` before `VexRiscvMixin` or any base class that inherits from it. For example, the AES target declares its bases as `CW310VexRiscvUartliteAESExample(UartLiteMixin, VexRiscvAESExample, CW310ShellBase)`. Python then resolves `send_bytes()`, `recv_bytes()`, and `_flush_serial()` to their UART Lite implementations. Reversing the first two bases selects the AXI buffer implementations for those methods. See the [AES target definition](../lib/cw_plugins/targets/VexRiscvAESExamples.py) as an example.
 
 ## AES example on VexRiscv_SCA
 
-This repository includes software implementations of AES-128 encryption for VexRiscv.
-[`SakuraXVexRISCVAESExample`](../lib/cw_plugins/targets/SakuraXVexRISCVAESExample.py) is a derived class of `SakuraXShellBase`.
-There are two implementations of AES-128 encryption in the repository, one is unmasked and the other is masked.
-`SakuraXVexRISCVAESExample` uses the unmasked implementation as default.
-To use the masked implementation, please set keyword argument `masked` to `True` for `con` method.
-Source code of each implementation can be found in `lib/cw_plugins/targets/aes_soft` directory.
-If you prepare the SDK for VexRiscv_SDK, you can build the AES-128 program binary file by running `make` command in the directory.
+| Board and transport | Python target class | Supported memory configurations |
+| --- | --- | --- |
+| SAKURA-X, AXI buffer | `SakuraXVexRiscvAESExample` | split-bram, unified-bram, ddr |
+| CW305, AXI buffer | `CW305VexRiscvAESExample` | split-bram, unified-bram |
+| CW310, AXI buffer | `CW310VexRiscvAESExample` | split-bram, unified-bram, ddr |
+| CW310, UART Lite | `CW310VexRiscvUartliteAESExample` | split-bram, unified-bram, ddr |
 
-### Target specific options for SAKURA-X
+The [AES example classes](../lib/cw_plugins/targets/VexRiscvAESExamples.py) try to automatically select the bundled ELF by board, memory configuration, and `masked` (default `False`) based on provided hwh file.
+For unified BRAM or DDR, pass the design's HWH explicitly so the driver selects the matching ELF.
+If the memory configuration is unknown or the HWH argument is omitted, the example selects split BRAM configuration.
+For a custom program, a target built with `VexRiscvMixin` accepts `program` at connection time.
+The [AES firmware sources](../lib/cw_plugins/targets/aes_soft/) can be built with the board's SDK.
 
-Similar to the shell-based examples, the pin 1 of CN8 is used for the trigger signal
-and board selection uses the same `serial_number`, `data_port`, and `reset_port` options as the shell-based examples.
+For example, to run masked AES on a CW310 UART Lite DDR design:
 
 ```python
 import chipwhisperer as cw
-from cw_plugins.targets import SakuraXVexRISCVAESExample
-scope = cw.scope()  # or Visa oscilloscope
-target = cw.target(scope, SakuraXVexRISCVAESExample, serial_number="FT7A1234", masked=True)
+from cw_plugins.targets import CW310VexRiscvUartliteAESExample
+
+scope = cw.scope()
+target = cw.target(scope, CW310VexRiscvUartliteAESExample,
+                   bsfile="prebuilt_cw310-uartlite.ddr.bit",
+                   hwh_file="prebuilt_cw310-uartlite.ddr.hwh",
+                   masked=True)
 ```
 
-### Target specific options for CW305
-
-For CW305 board, `CW305VexRISCVAESExample` is avaialble as follows:
-```python
-import chipwhisperer as cw
-from cw_plugins.targets import CW305VexRISCVAESExample
-scope = cw.scope()  # or Visa oscilloscope
-target = cw.target(scope, CW305VexRISCVAESExample, bsfile="path/to/bitstream_file", masked=True)
-```
-
-For both SAKURA-X and CW305, the program binary file contained in this repository is loaded,
-but you can specify your own program binary file by setting `program` keyword argument to the path of the binary file.
+The driver detects the CW310 serial port automatically.
+If it cannot identify a unique port, pass `serial_port` explicitly. For SAKURA-X, use the same board selection arguments as the hardware AES examples.
 
 
 ## Code snippet for just running AES-128 encryption (without trace acquisition)

@@ -285,7 +285,7 @@ class BoardSettingsPanel:
     STYLE = {"style": {"description_width": "initial"}, "layout": {"width": "max-content"}}
     def __init__(self):
         
-        self.board_sel = Dropdown(value="SAKURA-X", options=["SAKURA-X", "CW305"], description='Select Board:', **self.STYLE)
+        self.board_sel = Dropdown(value="SAKURA-X", options=["SAKURA-X", "CW305", "CW310"], description='Select Board:', **self.STYLE)
 
         self.target_sel = Dropdown(value="AES RTL", options=["AES RTL", "AES HLS", "AES VexRiscV"], description='Select Target Type:', **self.STYLE)
 
@@ -317,31 +317,29 @@ class BoardSettingsPanel:
         self.soft_masking = Checkbox(value=False, description='Enable Masking')
         self.soft_masking.layout.display = 'none'
 
-        # CW305 board options
-        self.cw305_opt_label = Label(value="Options for CW305 Board:")
-        self.cw305_opt_label.layout.display = 'none'
+        self.uartlite = Checkbox(value=False, description='Use UART Lite')
+        self.uart_port = Text(description='Serial Port:', placeholder='Auto-detect', **self.STYLE)
+        self.uart_options = VBox([self.uartlite, self.uart_port])
+
+        self.cw_opt_label = Label()
         self.bitfile_sel = FileChooser(title="Bitfile:", filter_pattern="*.bit", show_hidden=False)
-        self.bitfile_sel.layout.display = 'none'
         self.hwhfile_sel = FileChooser(title="HWH file:", filter_pattern="*.hwh", show_hidden=False)
-        self.hwhfile_sel.layout.display = 'none'
+        self.cw_options = VBox([self.cw_opt_label, self.bitfile_sel, self.hwhfile_sel])
 
+        def update_uart_options(change=None):
+            visible = self.board_sel.value == "CW310" and self.target_sel.value == "AES VexRiscV"
+            self.uart_options.layout.display = "block" if visible else "none"
+            self.uart_port.layout.display = "block" if self.uartlite.value else "none"
 
-        def update_board_options(change):
-            if change['new'] == "SAKURA-X":
-                self.sakurax_options.layout.display = "block"
-                self.bitfile_sel.layout.display = "none"
-                self.hwhfile_sel.layout.display = "none"
-                self.cw305_opt_label.layout.display = 'none'
-            elif change['new'] == "CW305":
-                self.sakurax_options.layout.display = "none"
-                self.bitfile_sel.layout.display = "block"
-                self.hwhfile_sel.layout.display = "block"
-                self.cw305_opt_label.layout.display = 'block'
-            else:
-                self.sakurax_options.layout.display = "none"
-                self.bitfile_sel.layout.display = "none"
-                self.hwhfile_sel.layout.display = "none"
-                self.cw305_opt_label.layout.display = 'none'
+        def update_board_options(change=None):
+            board = self.board_sel.value
+            self.sakurax_options.layout.display = "block" if board == "SAKURA-X" else "none"
+            self.cw_options.layout.display = "none" if board == "SAKURA-X" else "block"
+            self.cw_opt_label.value = f"Options for {board} Board:"
+            if change:
+                self.bitfile_sel.reset()
+                self.hwhfile_sel.reset()
+            update_uart_options()
 
         def update_target_options(change):
             if change['new'] == "AES RTL":
@@ -360,11 +358,14 @@ class BoardSettingsPanel:
                 self.soft_masking.layout.display = 'none'
                 self.soft_opt_label.layout.display = 'none'
 
-        self.board_sel.observe(lambda change: update_board_options(change), names='value')
+        self.uartlite.observe(update_uart_options, names='value')
+        self.target_sel.observe(update_uart_options, names='value')
+        self.board_sel.observe(update_board_options, names='value')
+        update_board_options()
         self.target_sel.observe(lambda change: update_target_options(change), names='value')
 
     def show(self):
-        display(VBox([self.board_sel, self.target_sel, self.sakurax_options, self.cw305_opt_label, self.bitfile_sel, self.hwhfile_sel, self.rtl_opt_label, self.rtl_impl_sel, self.soft_opt_label, self.soft_masking]))
+        display(VBox([self.board_sel, self.target_sel, self.sakurax_options, self.cw_options, self.rtl_opt_label, self.rtl_impl_sel, self.soft_opt_label, self.soft_masking, self.uart_options]))
 
 boardPanel = None
 def showBoardSettingsPanel():
@@ -394,23 +395,39 @@ def connectBoard(scope):
         elif boardPanel.target_sel.value == "AES HLS":
             target = cw.target(scope, SakuraXShellExampleAES128BitHLS, **ports)
         elif boardPanel.target_sel.value == "AES VexRiscV":
-            target = cw.target(scope, SakuraXVexRISCVAESExample, **ports, masked = boardPanel.soft_masking.value)
+            target = cw.target(scope, SakuraXVexRiscvAESExample, **ports, masked = boardPanel.soft_masking.value)
 
-    elif board_type == "CW305":
+    elif board_type in ("CW305", "CW310"):
+        target_type = boardPanel.target_sel.value
+        targets = {
+            "CW305": {
+                "AES RTL": CW305ShellExampleAES128BitRTL,
+                "AES HLS": CW305ShellExampleAES128BitHLS,
+                "AES VexRiscV": CW305VexRiscvAESExample,
+            },
+            "CW310": {
+                "AES RTL": CW310ShellExampleAES128BitRTL,
+                "AES HLS": CW310ShellExampleAES128BitHLS,
+                "AES VexRiscV": CW310VexRiscvAESExample,
+            },
+        }
+        target_class = targets[board_type][target_type]
         kwargs = {}
         if boardPanel.bitfile_sel.selected is not None:
             kwargs['bsfile'] = boardPanel.bitfile_sel.selected
         if boardPanel.hwhfile_sel.selected is not None:
             kwargs['hwh_file'] = boardPanel.hwhfile_sel.selected
-        
-        if boardPanel.target_sel.value == "AES RTL":
-            rtl_impl = boardPanel.rtl_impl_sel.value
-            target = cw.target(scope, CW305ShellExampleAES128BitRTL, implementation=rtl_impl, **kwargs)
-        elif boardPanel.target_sel.value == "AES HLS":
-            target = cw.target(scope, CW305ShellExampleAES128BitHLS, **kwargs)
-        elif boardPanel.target_sel.value == "AES VexRiscV":
+
+        if target_type == "AES RTL":
+            kwargs['implementation'] = boardPanel.rtl_impl_sel.value
+        elif target_type == "AES VexRiscV":
             kwargs['masked'] = boardPanel.soft_masking.value
-            target = cw.target(scope, CW305VexRISCVAESExample, **kwargs)
+            if board_type == "CW310" and boardPanel.uartlite.value:
+                target_class = CW310VexRiscvUartliteAESExample
+                port = boardPanel.uart_port.value.strip()
+                if port:
+                    kwargs['serial_port'] = port
+        target = cw.target(scope, target_class, **kwargs)
 
     if target is None:
         raise Exception("Failed to connect to the target. Please check the board settings and try again.")

@@ -76,10 +76,11 @@ def hardware_files():
         if board in ("cw305", "cw310"):
             for source in examples.rglob("*.bit"):
                 files[Path("targets/bitstreams") / board / f"{source.parent.stem}.bit"] = source
-    for suffix, directory in (("hwh", "hwh_files"), ("bit", "bitstreams")):
-        source = root / "VexRiscv_SCA/bitstream" / f"prebuilt_cw305.{suffix}"
-        if source.is_file():
-            files[Path("targets") / directory / "cw305" / f"VexRiscv.{suffix}"] = source
+    for board in ("cw305", "cw310", "cw310-uartlite"):
+        for suffix, directory in (("hwh", "hwh_files"), ("bit", "bitstreams")):
+            source = root / "VexRiscv_SCA/bitstream" / f"prebuilt_{board}.split-bram.{suffix}"
+            if source.is_file():
+                files[Path("targets") / directory / board / f"VexRiscv.{suffix}"] = source
     return files
 
 

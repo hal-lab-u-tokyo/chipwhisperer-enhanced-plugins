@@ -12,9 +12,4 @@ from .UartLiteMixin import UartLiteMixin
 from .SakuraShellAESExamples import SakuraXShellExampleAES128BitRTL, SakuraXShellExampleAES128BitHLS
 from .CW305ShellAESExamples import CW305ShellExampleAES128BitRTL, CW305ShellExampleAES128BitHLS
 from .CW310ShellAESExamples import CW310ShellExampleAES128BitRTL, CW310ShellExampleAES128BitHLS
-from .VexRiscvAESExamples import SakuraXVexRiscvAESExample, CW305VexRiscvAESExample
-from .VexRiscvAESExamples import CW310VexRiscvUartliteAESExample
-
-
-
-
+from .VexRiscvAESExamples import SakuraXVexRiscvAESExample, CW305VexRiscvAESExample, CW310VexRiscvAESExample, CW310VexRiscvUartliteAESExample

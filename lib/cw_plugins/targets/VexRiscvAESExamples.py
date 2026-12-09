@@ -5,7 +5,7 @@
 #   Project:       chipwhisperer-enhanced-plugins
 #   Author:        Takuya Kojima in University of Tsukuba (tkojima@lila.cs.tsukuba.ac.jp)
 #   Created Date:  15-07-2024 19:24:25
-#   Last Modified: 08-12-2026 14:20:53
+#   Last Modified: 09-12-2026 22:09:03
 ###
 
 from logging import warning

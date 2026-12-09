@@ -26,6 +26,7 @@ class CW310ShellBase(CWShellMixin,CW310, metaclass=ABCMeta):
         self.key = bytes()
         self._input_clock = 100E6
         self._bsfile = None
+        self._hwh_path = None
 
     def _con(self, scope=None, **kwargs):
         """Connect to the target FPGA
@@ -60,6 +61,7 @@ class CW310ShellBase(CWShellMixin,CW310, metaclass=ABCMeta):
                 hwh_path = Path(kwargs["hwh_file"])
             kwargs.pop("hwh_file")
 
+        self._hwh_path = hwh_path
         if hwh_path is not None and hwh_path.exists():
             self.memmap = str(hwh_path), "/usb_interface_0"
             self._input_clock = vivado_parse_clk_freq(str(hwh_path), "PLL_CLK1")

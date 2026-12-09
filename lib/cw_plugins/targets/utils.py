@@ -122,3 +122,21 @@ def vivado_parse_clk_freq(hwh_file, clock_name):
 
     raise ParseError(f"<PORT> Tag associated with clock {clock_name} is not found")
 
+
+def vivado_parse_uart_baudrate(hwh_file, module_name="/axi_uartlite_0"):
+    """Return the UART Lite baud rate configured in the Vivado design."""
+    root = ET.parse(hwh_file).getroot()
+    param = root.find(
+        f"./MODULES/MODULE[@FULLNAME='{module_name}']/PARAMETERS/PARAMETER[@NAME='C_BAUDRATE']"
+    )
+    if param is None:
+        raise ParseError(f"C_BAUDRATE not found for {module_name} in {hwh_file}")
+    value = param.get("VALUE", "")
+    try:
+        baudrate = int(value)
+    except ValueError as exc:
+        raise ParseError(f"Invalid C_BAUDRATE {value!r} for {module_name}") from exc
+    if baudrate <= 0:
+        raise ParseError(f"C_BAUDRATE must be positive for {module_name}, got {baudrate}")
+    return baudrate
+

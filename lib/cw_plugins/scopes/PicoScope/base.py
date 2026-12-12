@@ -19,7 +19,13 @@ class PicoScopeBase(ScopeBase):
         TriggerMode.EDGE_ANY:  psdk.TRIGGER_DIR.RISING_OR_FALLING,
     }
 
-    supported_resolutions = (8, 10)
+    @staticmethod
+    def supported_resolutions():
+        return (8, 10)
+
+    @staticmethod
+    def _needs_channel_restore():
+        return False
 
     @abstractmethod
     def _create_device(self):
@@ -47,6 +53,7 @@ class PicoScopeBase(ScopeBase):
     SAMPLING_RATE_REL_TOL = 0.01
 
     def _channel_voltage_settings(self, scale, offset):
+        """Common for trigger and trace channel configuration. Returns (range, offset) for the SDK."""
         scale = self.decode_voltage(scale)
         offset = self.decode_voltage(offset)
         for supported_scale, supported_range in self.scale_map.items():
@@ -61,27 +68,33 @@ class PicoScopeBase(ScopeBase):
         # PicoSDK instead specifies the voltage added before digitization.
         return voltage_range, -float(offset)
 
-    def __init__(self, resource=None, timeout=5000, *, serial_number=None):
+    def __init__(self, timeout=5000, serial_number=None, **kwargs):
         """Open a specific serial number, or the first available device."""
-        # resource/timeout are kept for API compatibility with ScopeBase.
         # PicoScope does not use VISA resource, so do not call ScopeBase.__init__().
-        self.resource = resource if resource is not None else DummyResource()
         self.timeout = timeout
         self._closed = False
-    
+
+        if "resource" in kwargs:
+            kwargs.pop("resource")  # ignore; PicoScope does not use VISA
+
+        # actual device is created in subclasses, which may require additional arguments
         self.scope = self._create_device()
-        if serial_number is None:
-            self.scope.open_unit()
-        else:
-            self.scope.open_unit(serial_number=serial_number)
-        self.resolution = None
+        self.scope.open_unit(serial_number=serial_number, resolution=psdk.RESOLUTION._8BIT)
+
+        # keep scope setting state for reapplying
+        self.resolution = 8
+        self._channel_settings = {}
+        self._trigger_settings = None
+        self._trace_configured = False
 
         # Default sampling rate. 
         # The actual timebase is resolved when the trace channel is configured.
+        # 1.25 GS/s is safely configured for all PicoScope 3000E and 6000E models
         self._sampling_rate = 1.25e9
         self.requested_sampling_rate = None
         self.timebase = None
 
+        # default capture window: 3000 samples, no pre-trigger, 0 delay
         self.samples = 3000
         self.pre_trig_percent = 0
         self._period = (3000, "samples")
@@ -89,9 +102,11 @@ class PicoScopeBase(ScopeBase):
         self._capture_samples = 3000
         self._trace_slice = slice(0, 3000)
 
+        # default channels
         self.trace_channel = psdk.CHANNEL.A
         self.trigger_channel = psdk.CHANNEL.B
 
+        # default units
         self.output_unit = "v"
         self.time_unit = "ns"
 
@@ -117,33 +132,19 @@ class PicoScopeBase(ScopeBase):
         except Exception:
             pass
 
-    def get_num_channels(self):
-        #The second number of the model number represents the number of channels. e.g. 4 for 3418E.
-        num = self.scope.get_unit_info(psdk.UNIT_INFO.PICO_VARIANT_INFO)
-        return int(num[1])
-    
-    def is_triggered(self):
-        """
-        Not used for PicoScope block captures.
-        Capture completion is handled internally by pypicosdk.get_values().
-        """
-        return 0
-
-    def get_sampling_rate(self):
-        return self._sampling_rate
-
-    def set_sampling_rate(self, rate):
-        """Store the requested rate for the next config_trace_channel()."""
-        rate = self.decode_sampling_rate(rate)
-        self.requested_sampling_rate = rate
+    # setting state handlers
+    def _invalidate_acquisition(self):
+        """Invalidate the current trace accquisition state due to changing """
         self.timebase = None
+        self._adc_buffers = None
+        self.last_channel_buffer = None
 
-    def _configure_timebase(self):
-        """Resolve the timebase after the capture channels are enabled."""
+    def _resolve_timebase(self):
+        """Resolve the timebase and actual rate for the enabled channels."""
         rate = self.requested_sampling_rate
-        self.timebase = None
         if rate is None:
-            raise RuntimeError("Call set_sampling_rate() before config_trace_channel().")
+            # use default sampling rate if none was requested
+            rate = self._sampling_rate
 
         timebase = self.scope.sample_rate_to_timebase(
             sample_rate=rate / 1e9,
@@ -159,12 +160,91 @@ class PicoScopeBase(ScopeBase):
                 f"{self.SAMPLING_RATE_REL_TOL:.0%}: requested {rate:g} S/s, "
                 f"actual {actual_rate:g} S/s"
             )
+
+        return timebase, actual_rate
+
+    def _configure_timebase(self):
+        """Commit the timebase after checking the trace acquisition length."""
+        self.timebase = None
+        timebase, actual_rate = self._resolve_timebase()
+        samples, delay = self._capture_window(actual_rate)
+        required_samples = samples + max(delay, 0)
+
+        max_samples = ctypes.c_uint64()
+        # Query the limit with a one-sample request. The SDK can reject an
+        # oversized request before returning maxSamples.
+        get_timebase = self.scope._get_attr_function("GetTimebase")
+        status = get_timebase(
+            self.scope.handle, ctypes.c_uint32(timebase), ctypes.c_uint64(1),
+            None, ctypes.byref(max_samples), ctypes.c_uint64(0),
+        )
+        if status != 0:
+            raise RuntimeError(f"PicoSDK GetTimebase returned status {status:#x}")
+        if required_samples > max_samples.value:
+            raise ValueError(
+                f"Capture requires {required_samples} samples per channel, but "
+                f"only {max_samples.value} are available at {self.resolution} bits"
+            )
+
         self.timebase = timebase
         self._sampling_rate = actual_rate
 
+    def get_num_channels(self):
+        #The second number of the model number represents the number of channels. e.g. 4 for 3418E.
+        num = self.scope.get_unit_info(psdk.UNIT_INFO.PICO_VARIANT_INFO)
+        return int(num[1])
+
+    def is_triggered(self):
+        """
+        Not used for PicoScope block captures.
+        Capture completion is handled by capture().
+        """
+        return 0
+
+    def get_sampling_rate(self):
         return self._sampling_rate
 
-    
+    def set_sampling_rate(self, rate):
+        """Set the requested rate and revalidate an existing capture window."""
+
+        # At this point, just storing the requested rate. The actual timebase is resolved when the trace channel is configured.
+        self.requested_sampling_rate = self.decode_sampling_rate(rate)
+        self._invalidate_acquisition()
+        # samping rate affects the time base
+        # If the trace channel is already configured, reconfigure the timebase to validate the new rate.
+        if self._trace_configured:
+            self._configure_timebase()
+
+    def set_resolution(self, bits):
+        """Set the device resolution and revalidate the current acquisition."""
+        supported = self.supported_resolutions()
+        if isinstance(bits, bool) or bits not in supported:
+            raise ValueError(f"resolution must be one of {supported} bits")
+        if bits != self.resolution:
+            self._apply_resolution(bits)
+        if self._trace_configured:
+            # resolution affects maximum sampling rate and max samples
+            # so reveri
+            self._configure_timebase()
+        elif self.requested_sampling_rate is not None and self._channel_settings:
+            _, self._sampling_rate = self._resolve_timebase()
+
+    def _apply_resolution(self, resolution):
+        # acquisition setting is affected by resolution change, so invalidate the current acquisition
+        self._invalidate_acquisition()
+        sdk_resolution = getattr(psdk.RESOLUTION, f"_{int(resolution)}BIT")
+        self.scope.set_device_resolution(sdk_resolution)
+        self.resolution = resolution
+
+        if self._needs_channel_restore():
+            for channel, settings in self._channel_settings.items():
+                self.scope.set_channel(channel=channel, **settings)
+        if self._trigger_settings is not None:
+            channel, threshold, direction = self._trigger_settings
+            self.scope.set_simple_trigger(
+                channel=channel, threshold=threshold, direction=direction, delay=0,
+            )
+
     def config_trigger_channel(
         self,
         channel,
@@ -199,23 +279,22 @@ class PicoScopeBase(ScopeBase):
         direction = self.slope_map[mode]
 
         pico_ch = self.channel_map[channel]
-        self.trigger_channel = pico_ch
-        self._adc_buffers = None
+        self._invalidate_acquisition()
 
-        self.scope.set_channel(
-            channel=pico_ch,
+        self._set_channel(
+            pico_ch,
             coupling=self.coupling_map[coupling],
             range=voltage_range,
             offset=analog_offset,
             probe_scale=probe_scale,
         )
 
-        self.scope.set_simple_trigger(
-            channel=pico_ch,
-            threshold=threshold * 1000,
-            direction=direction,
-            delay=0,
-        )
+        self.scope.set_simple_trigger(channel=pico_ch, threshold=threshold * 1000,
+                                      direction=direction, delay=0)
+        self.trigger_channel = pico_ch
+        self._trigger_settings = (pico_ch, threshold * 1000, direction)
+        if self._trace_configured:
+            self._configure_timebase()
 
     def config_trace_channel(
         self,
@@ -225,27 +304,22 @@ class PicoScopeBase(ScopeBase):
         period,
         delay=0,
         # Optional parameters for PicoScope configuration
-        coupling="AC",
-        resolution=10,
+        coupling="AC"
     ):
         """Set the capture window relative to the trigger.
 
         period accepts seconds or a unit string, including sample counts.
         delay additionally accepts percentages of period; negative values
         select pre-trigger samples. Positive delays are captured and trimmed.
-        Sample conversion is deferred until arm(), using the actual rate.
+        The capture length is checked using the actual sample rate.
         scale is V/div for ten divisions and must match a supported range
         peak divided by five. offset is the range center voltage in V.
         scale and offset also accept voltage strings.
-        resolution selects a supported acquisition bit depth (default 10).
         Voltage output uses mV for ranges below +/-1 V, otherwise V;
         output_unit records the selected unit. Raw ADC output is unaffected.
         """
         if channel not in self.channel_map:
             raise ValueError(f"Channel {channel} is out of range")
-
-        if isinstance(resolution, bool) or resolution not in self.supported_resolutions:
-            raise ValueError(f"resolution must be one of {self.supported_resolutions} bits")
 
         voltage_range, analog_offset = self._channel_voltage_settings(scale, offset)
 
@@ -256,27 +330,22 @@ class PicoScopeBase(ScopeBase):
         if start[1] == "percent" and start[0] < -100:
             raise ValueError("delay cannot precede the capture window by more than period")
 
-        self.timebase = None
-        self._adc_buffers = None
-        self.last_channel_buffer = None
-        if resolution != self.resolution:
-            self._set_resolution(resolution)
+        self._invalidate_acquisition()
 
         pico_ch = self.channel_map[channel]
-        self.trace_channel = pico_ch
-
-        self.scope.set_channel(
-            channel=pico_ch,
+        self._set_channel(
+            pico_ch,
             coupling=self.coupling_map[coupling],
             range=voltage_range,
             offset=analog_offset,
         )
 
+        self.trace_channel = pico_ch
         self._period = duration
         self._delay = start
-        self._configure_timebase()
         self.output_unit = "mv" if self.decode_voltage(scale) * 5 < 1 else "v"
-        self._adc_buffers = None
+        self._trace_configured = True
+        self._configure_timebase()
         if coupling == "AC":
             # Channel settings reach the hardware at RunBlock. Apply them
             # once here, before real captures, and let AC coupling settle.
@@ -289,37 +358,40 @@ class PicoScopeBase(ScopeBase):
             finally:
                 self.scope.stop()
 
-    def _set_resolution(self, resolution):
-        sdk_resolution = getattr(psdk.RESOLUTION, f"_{int(resolution)}BIT")
-        self.scope.set_device_resolution(sdk_resolution)
-        self.resolution = resolution
+    def _set_channel(self, channel, **settings):
+        self.scope.set_channel(channel=channel, **settings)
+        self._channel_settings[channel] = settings
+
 
     def _run_block_capture(self, samples, pre_samples):
         # psospaRunBlock and ps6000aRunBlock expect uint64 sample counts and a double* for
         # timeIndisposedMs. pyPicoSDK 1.7.5 passes an int32* for the latter.
         # We do not need that estimate, so pass the documented NULL pointer.
-        return self.scope._call_attr_function(
+        status = self.scope._call_attr_function(
             "RunBlock", self.scope.handle,
             ctypes.c_uint64(pre_samples), ctypes.c_uint64(samples - pre_samples),
             ctypes.c_uint32(self.timebase), None, ctypes.c_uint64(0), None, None,
         )
+        if status != 0:
+            raise RuntimeError(f"PicoSDK RunBlock returned status {status:#x}")
 
-    def _resolve_capture_window(self):
-        # Round to the nearest sample, retaining the original units so rate
-        # changes do not change the meaning of the requested window.
+    def _capture_window(self, sample_rate):
         duration, unit = self._period
-        count = duration * self._sampling_rate if unit == "seconds" else duration
+        count = duration * sample_rate if unit == "seconds" else duration
         delay, unit = self._delay
         if unit == "seconds":
-            delay *= self._sampling_rate
+            delay *= sample_rate
         elif unit == "percent":
             delay *= count / 100
         if delay < -count:
             raise ValueError("Negative delay must not exceed period")
-        self.samples = round(count)
-        if self.samples < 1:
+        samples = round(count)
+        if samples < 1:
             raise ValueError("period must span at least one sample")
-        delay_samples = round(delay)
+        return samples, round(delay)
+
+    def _resolve_capture_window(self):
+        self.samples, delay_samples = self._capture_window(self._sampling_rate)
         trim = max(delay_samples, 0)
         self._capture_samples = self.samples + trim
         self.pre_trig_percent = max(-delay_samples, 0) * 100 / self.samples
@@ -344,18 +416,41 @@ class PicoScopeBase(ScopeBase):
         self._run_block_capture(self._capture_samples, pre_samples)
 
     def _read_block(self):
-        return self.scope.get_values(
-            self._capture_samples,
-            start_index=0,
-            segment=0,
-            ratio=0,
-            ratio_mode=psdk.RATIO_MODE.RAW,
+        # pyPicoSDK 1.7.5 passes a 32-bit sample-count pointer.
+        # Both psospaGetValues and ps6000aGetValues expect uint64_t *.
+        samples = ctypes.c_uint64(self._capture_samples)
+        overflow = ctypes.c_int16()
+        status = self.scope._call_attr_function(
+            "GetValues", self.scope.handle, ctypes.c_uint64(0), ctypes.byref(samples),
+            ctypes.c_uint64(1), ctypes.c_uint32(psdk.RATIO_MODE.RAW),
+            ctypes.c_uint64(0), ctypes.byref(overflow),
         )
+        if status != 0:
+            raise RuntimeError(f"PicoSDK GetValues returned status {status:#x}")
+        self.scope.over_range = overflow.value
+        self.scope.is_over_range()
+        return samples.value
+
+    def _wait_until_ready(self):
+        ready = ctypes.c_int16()
+        deadline = time.monotonic() + self.timeout / 1000
+        while True:
+            self.scope._call_attr_function(
+                "IsReady", self.scope.handle, ctypes.byref(ready)
+            )
+            if ready.value:
+                return
+            if time.monotonic() >= deadline:
+                self.last_channel_buffer = None
+                self.scope.stop()
+                raise TimeoutError(f"PicoScope capture timed out after {self.timeout} ms")
+            time.sleep(0.001)
 
     def capture(self, poll_done=False):
         if self.last_channel_buffer is None:
             raise RuntimeError("PicoScope is not armed. Call arm() before capture().")
         try:
+            self._wait_until_ready()
             actual_samples = self._read_block()
 
             # Keep driver-owned buffers registered across captures; return
@@ -420,6 +515,3 @@ class PicoScopeBase(ScopeBase):
             return None
         return self.last_time_axis[self._trace_slice]
     
-class DummyResource:
-    def close(self):
-        pass

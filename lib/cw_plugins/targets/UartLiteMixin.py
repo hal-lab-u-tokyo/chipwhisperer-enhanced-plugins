@@ -5,13 +5,15 @@
 #   Project:       chipwhisperer-enhanced-plugins
 #   Author:        Takuya Kojima in University of Tsukuba (tkojima@lila.cs.tsukuba.ac.jp)
 #   Created Date:  08-12-2026 13:48:30
-#   Last Modified: 08-12-2026 14:12:51
+#   Last Modified: 09-12-2026 22:00:17
 ###
 
 import re
 
 import serial
 from serial.tools import list_ports
+
+from .utils import vivado_parse_uart_baudrate
 
 class UartLiteMixin:
     """Add CW310 UART Lite support Mixin class for CW310 and VexRiscv_SCA targets."""
@@ -25,24 +27,24 @@ class UartLiteMixin:
 
     def __init__(self):
         self.uart_serial = None
+        self._uart_port_name = None
         super().__init__()
 
     def _con(self, scope=None, *, serial_port=None, **kwargs):
         """Open the CW310 serial port before starting the CPU."""
         if self.uart_serial is not None:
             raise RuntimeError("Disconnect before reopening the UART serial port")
+        self._uart_port_name = serial_port
         try:
-            if serial_port is not None:
-                self._open_uart_serial(serial_port)
             return super()._con(scope, **kwargs)
         except BaseException:
             self._close_uart_serial()
             raise
 
-    def _open_uart_serial(self, port):
+    def _open_uart_serial(self, port, baudrate):
         self.uart_serial = serial.Serial(
             port=port,
-            baudrate=115200,
+            baudrate=baudrate,
             bytesize=serial.EIGHTBITS,
             parity=serial.PARITY_NONE,
             stopbits=serial.STOPBITS_ONE,
@@ -75,7 +77,13 @@ class UartLiteMixin:
 
     def _flush_serial(self):
         if self.uart_serial is None:
-            self._open_uart_serial(self._detect_uart_port())
+            if self._hwh_path is None:
+                raise RuntimeError("Provide the CW310 UART Lite HWH file to determine the baud rate")
+            baudrate = vivado_parse_uart_baudrate(self._hwh_path)
+            port = self._uart_port_name
+            if port is None:
+                port = self._detect_uart_port()
+            self._open_uart_serial(port, baudrate)
         self.fpga_write(self._uart_base() + self.UART_CONTROL_OFFSET, [self.UART_RESET_FIFOS])
         self.uart_serial.reset_input_buffer()
         self.uart_serial.reset_output_buffer()
@@ -101,8 +109,13 @@ class UartLiteMixin:
             raise serial.SerialTimeoutException("Incomplete UART Lite write")
 
     def recv_bytes(self, length):
-        """Read up to length bytes within the serial port timeout."""
-        return self._serial_port().read(length)
+        """Wait until all requested bytes arrive, retrying empty serial reads."""
+        if length < 0:
+            raise ValueError("length must be nonnegative")
+        data = self._serial_port().read(length)
+        if len(data) < length:
+            raise RuntimeError(f"Timeout waiting for {length} bytes from UART Lite (got {len(data)})")
+        return data
 
     def get_send_buffer_bytes(self):
         """Return the bytes queued for transmission by the host port."""

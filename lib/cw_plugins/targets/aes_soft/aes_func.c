@@ -5,7 +5,7 @@
 *    Project:       sca_toolbox
 *    Author:        Takuya Kojima in The University of Tokyo (tkojima@hal.ipc.i.u-tokyo.ac.jp)
 *    Created Date:  21-07-2024 20:22:55
-*    Last Modified: 17-05-2025 02:36:04
+*    Last Modified: 10-11-2026 00:46:18
 */
 
 #include "aes_func.h"
@@ -208,7 +208,7 @@ void aes_encrypt(const uint8_t* key, const uint8_t* plaintext, uint8_t* cipherte
 	create_mask(&mask);
 	masking_sbox(&mask);
 
-	pinHeaderWrite(0, 1);
+	pinHeaderWrite(TRIGGER_PIN, 1);
 
 	// copy
 	for (int i = 0; i < 4; i++) {
@@ -228,7 +228,7 @@ void aes_encrypt(const uint8_t* key, const uint8_t* plaintext, uint8_t* cipherte
 		masking_round_key(round_key, masked_round_key, &mask);
 		add_round_key(state, masked_round_key);
 		if (round == 0) {
-			pinHeaderWrite(0, 0);
+			pinHeaderWrite(TRIGGER_PIN, 0);
 		}
 	}
 	// final round
@@ -247,7 +247,7 @@ void aes_encrypt(const uint8_t* key, const uint8_t* plaintext, uint8_t* cipherte
 #else
 void aes_encrypt(const uint8_t* key, const uint8_t* plaintext, uint8_t* ciphertext) {
 
-	pinHeaderWrite(0, 1);
+	pinHeaderWrite(TRIGGER_PIN, 1);
 
 	// copy
 	for (int i = 0; i < 4; i++) {
@@ -265,7 +265,7 @@ void aes_encrypt(const uint8_t* key, const uint8_t* plaintext, uint8_t* cipherte
 		add_round_key(state, round_key);
 
 		if (round == 0) {
-			pinHeaderWrite(0, 0);
+			pinHeaderWrite(TRIGGER_PIN, 0);
 		}
 	}
 	// final round

@@ -27,6 +27,7 @@ We hope that those who use this repository for their research will cite this pap
 * ESP32
 * [SAKURA-X shell](https://github.com/hal-lab-u-tokyo/sakura-x-shell)
 * [CW305-shell](https://github.com/hal-lab-u-tokyo/cw305-shell)
+* [CW310-shell](https://github.com/lila-tsukuba/cw310-shell)
 * [VexRiscv_SCA](https://github.com/hal-lab-u-tokyo/VexRiscv_SCA)
 * AES Examples in [sca_design_repo](https://github.com/hal-lab-u-tokyo/sca_design_repo) based on the both shells
   * RTL implementations and HLS implementations
@@ -36,7 +37,10 @@ We hope that those who use this repository for their research will cite this pap
 * VISA compatible oscilloscopes
   * Keysight Infiniviion 40000 (MSO-X 4101A tested)
   * Rigol MSO8000 (MSO8104 tested)
-* PicoScope 3000E series via pypicosdk (3418E tested; see the [usage guide](./docs/picoscope.md))
+* PicoScope via `pypicosdk` (see the [usage guide](./docs/picoscope.md) for details)
+  * 3000E series (3418E tested)
+  * 6000E series (6426E tested)
+
   
 You can integrate your own VISA-compatible oscilloscopes by creating a custom class that inherits from the provided base class.
 
